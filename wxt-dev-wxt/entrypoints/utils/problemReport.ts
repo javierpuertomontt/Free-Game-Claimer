@@ -1,0 +1,243 @@
+import { browser } from "wxt/browser";
+import { Platforms } from "@/entrypoints/enums/platforms.ts";
+import { getStorageItem, getStorageItems } from "@/entrypoints/hooks/useStorage.ts";
+import { ClaimFrequency } from "@/entrypoints/enums/claimFrequency.ts";
+import { FreeGame } from "@/entrypoints/types/freeGame.ts";
+import { formatActivity, readActivityLog } from "@/entrypoints/utils/activityLog.ts";
+import { activeProblem, HealthError, healthKey, HealthProblem, PlatformHealth } from "@/entrypoints/utils/health.ts";
+import { ALARM_NAME, FIRST_CLAIM_ALARM, FIRST_CLAIM_AT_KEY, isActive, OFFLINE_RETRY_ALARM, readClaimHour } from "@/entrypoints/utils/scheduling.ts";
+import { LOGIN_STATE_KEYS, LoginState } from "@/entrypoints/utils/loginState.ts";
+import {
+    AccessGroup,
+    AccessToggle,
+    hasAccessFor,
+    PermissionsApi,
+    readGrantedAccessGroups,
+    TOGGLE_ACCESS_GROUPS,
+} from "@/entrypoints/utils/optionalAccess.ts";
+
+// English on purpose: these titles are for the maintainer to search and sort.
+const PROBLEM_TITLES: Record<HealthProblem, string> = {
+    network: "Can't reach store",
+    changed: "Store changed",
+    captcha: "Needs captcha",
+    action: "Needs user action",
+    unfinished: "Claim unfinished",
+};
+
+const STORE_TOGGLES: Record<Platforms, string> = {
+    [Platforms.Steam]: "steamCheck",
+    [Platforms.Epic]: "epicCheck",
+    [Platforms.GOG]: "gogCheck",
+    [Platforms.IndieGala]: "indieGalaCheck",
+    [Platforms.PrimeGaming]: "primeGamingCheck",
+};
+
+// Where each store keeps its listed games, and (where it has one) its record
+// of when a claim tab last tried each (see excludeRecentlyAttempted).
+const STORE_GAMES: Record<Platforms, { games: string; attempts?: string }> = {
+    [Platforms.Steam]: { games: "steamGames" },
+    [Platforms.Epic]: { games: "epicGames", attempts: "epicClaimAttempts" },
+    [Platforms.GOG]: { games: "gogGames" },
+    [Platforms.IndieGala]: { games: "indieGalaGames" },
+    [Platforms.PrimeGaming]: { games: "primeGamingGames", attempts: "primeGamingClaimAttempts" },
+};
+
+// GitHub refuses a new-issue URL much past 8 KB, and one store message (an
+// error's own text) could be long: each is cut, and so is the whole.
+export const MAX_DETAIL_LENGTH = 440;
+export const MAX_DIAGNOSTICS_LENGTH = 4000;
+const MAX_GAMES_LISTED = 6;
+const MAX_TITLE_LENGTH = 40;
+const ACTIVITY_HEADER = "Recent activity (newest first):";
+
+function truncate(text: string, max: number): string {
+    return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+export interface ReportContext {
+    platform: Platforms;
+    problem: HealthProblem;
+}
+
+function reportTitle(context: ReportContext): string {
+    return `[${context.platform}] ${PROBLEM_TITLES[context.problem]}`;
+}
+
+// A store warning's title leads the copied text, since Firefox can't set it
+// in the address.
+export function reportClipboardText(diagnostics: string, context?: ReportContext): string {
+    return context ? `${reportTitle(context)}\n${diagnostics}` : diagnostics;
+}
+
+// One stage's record (list check or claim), for the maintainer: the active
+// problem with its diagnostic (or a claim tab's explanation key), and when
+// the store last worked.
+export function describeHealth(health: PlatformHealth | null): string {
+    if (!health || (!health.lastOkAt && !health.lastError)) return "no record";
+    const lastOk = health.lastOkAt ? `last OK ${health.lastOkAt}` : "never OK";
+    const problem = activeProblem(health);
+    if (!problem) return `OK (last ${health.lastOkAt})`;
+    const detail = truncate(describeDetail(problem), MAX_DETAIL_LENGTH);
+    return `${problem.problem} at ${problem.at}${detail ? `: ${detail}` : ""} (${lastOk})`;
+}
+
+// A claim tab's explanation key, with its note on what the page showed.
+function describeDetail(error: HealthError): string {
+    if (error.detailKey && error.detail) return `${error.detailKey} (${error.detail})`;
+    return error.detailKey ?? error.detail;
+}
+
+function describeToggle(toggle: string, isOn: boolean | null, granted: ReadonlySet<AccessGroup>): string {
+    if (!isOn) return "off";
+    const needsAccess = toggle in TOGGLE_ACCESS_GROUPS;
+    return needsAccess && !hasAccessFor(toggle as AccessToggle, granted) ? "on, no site access" : "on";
+}
+
+function describeLogin(state: LoginState): string {
+    if (state === true) return "logged in";
+    if (state === false) return "logged out";
+    return "login unknown";
+}
+
+async function describeStore(platform: Platforms, granted: ReadonlySet<AccessGroup>): Promise<string> {
+    const toggle = STORE_TOGGLES[platform];
+    const [isOn, login, check, claim] = await Promise.all([
+        getStorageItem<boolean>(toggle),
+        getStorageItem<LoginState>(LOGIN_STATE_KEYS[platform]),
+        getStorageItem<PlatformHealth>(healthKey(platform, "check")),
+        getStorageItem<PlatformHealth>(healthKey(platform, "claim")),
+    ]);
+    const state = describeToggle(toggle, isOn, granted);
+    if (state === "off") {
+        return [`${platform}: off`, `  check: ${describeHealth(check)}`, `  claim: ${describeHealth(claim)}`].join("\n");
+    }
+    const extras = platform === Platforms.Epic ? `; ${await describeEpicExtras(granted)}` : "";
+    return [
+        `${platform}: ${state}, ${describeLogin(login)}${extras}`,
+        `  check: ${describeHealth(check)}`,
+        `  claim: ${describeHealth(claim)}`,
+        `  games: ${await describeGames(platform)}`,
+    ].join("\n");
+}
+
+// Epic's extra sources, by the rule the background applies (see
+// resolveEpicExtras): -100% sales default on, the mobile platforms off.
+async function describeEpicExtras(granted: ReadonlySet<AccessGroup>): Promise<string> {
+    const flags = await getStorageItems(["epicSalesCheck", "epicAndroidCheck", "epicIosCheck"]);
+    return [
+        `-100% sales ${describeToggle("epicSalesCheck", flags.epicSalesCheck !== false, granted)}`,
+        `Android ${describeToggle("epicAndroidCheck", flags.epicAndroidCheck === true, granted)}`,
+        `iOS ${describeToggle("epicIosCheck", flags.epicIosCheck === true, granted)}`,
+    ].join("; ");
+}
+
+// This week's free games (public), each claimed, tried (when) or not tried:
+// what tells "never tried" from "tried and failed".
+async function describeGames(platform: Platforms): Promise<string> {
+    const keys = STORE_GAMES[platform];
+    const [games, attempts] = await Promise.all([
+        getStorageItem<unknown>(keys.games),
+        keys.attempts ? getStorageItem<unknown>(keys.attempts) : Promise.resolve(null),
+    ]);
+    const current = (Array.isArray(games) ? games : []).filter(isListedGame).filter((game) => !game.future);
+    if (current.length === 0) return "none listed";
+    const tried = (attempts && typeof attempts === "object" ? attempts : {}) as Record<string, unknown>;
+    const listed = current.slice(0, MAX_GAMES_LISTED).map((game) => {
+        const triedAt = tried[game.link];
+        const status = game.claimed ? "claimed" : typeof triedAt === "string" ? `tried ${triedAt}` : "not tried";
+        return `${truncate(game.title, MAX_TITLE_LENGTH)}: ${status}`;
+    });
+    const more = current.length - listed.length;
+    return more > 0 ? `${listed.join("; ")}; and ${more} more` : listed.join("; ");
+}
+
+function isListedGame(value: unknown): value is FreeGame {
+    const game = value as Partial<FreeGame> | null;
+    return typeof game?.title === "string" && typeof game.link === "string";
+}
+
+// "Doesn't run by itself" reports: whether it's on, how often, when it last
+// ran, and when the browser will next wake it.
+async function describeSchedule(): Promise<string> {
+    const { active, claimFrequency, claimHour, lastOpened, [FIRST_CLAIM_AT_KEY]: firstClaimAt } =
+        await getStorageItems(["active", "claimFrequency", "claimHour", "lastOpened", FIRST_CLAIM_AT_KEY]);
+    const frequency = typeof claimFrequency === "string" && claimFrequency ? claimFrequency : ClaimFrequency.DAILY;
+    const hour = frequency === ClaimFrequency.DAILY ? readClaimHour(claimHour) : null;
+    const when = hour === null ? frequency : `${frequency} at ${String(hour).padStart(2, "0")}:00`;
+    const parts = [`${isActive(active) ? "on" : "off"}, ${when}`, `last run ${lastOpened || "never"}`,
+        ...(firstClaimAt ? [`first claim at ${firstClaimAt}`] : []), ...await describeAlarms()];
+    return `Schedule: ${parts.join("; ")}`;
+}
+
+async function describeAlarms(): Promise<string[]> {
+    try {
+        const [next, retry, firstClaim] = await Promise.all([
+            browser.alarms.get(ALARM_NAME), browser.alarms.get(OFFLINE_RETRY_ALARM), browser.alarms.get(FIRST_CLAIM_ALARM),
+        ]);
+        const iso = (alarm: { scheduledTime: number }) => new Date(alarm.scheduledTime).toISOString();
+        return [
+            `next check ${next ? iso(next) : "none"}`,
+            ...(retry ? [`offline retry ${iso(retry)}`] : []),
+            ...(firstClaim ? [`first claim alarm ${iso(firstClaim)}`] : []),
+        ];
+    } catch (error: unknown) {
+        return [`next check unknown (${messageOf(error)})`];
+    }
+}
+
+// What a report needs to be acted on: version, browser, language, the
+// schedule and site access, each store's switch, login, last outcomes and
+// current free games, then the recent activity (see activityLog.ts), as much
+// as fits. No account names or codes.
+export async function collectDiagnostics(
+    permissions: Pick<PermissionsApi, "contains"> = browser.permissions
+): Promise<string> {
+    const granted = await readGrantedAccessGroups(permissions);
+    const stores = await Promise.all(Object.values(Platforms).map((platform) => describeStore(platform, granted)));
+    const base = [
+        `Extension: ${browser.runtime.getManifest().version}`,
+        `Browser: ${navigator.userAgent}`,
+        `Language: ${browser.i18n.getUILanguage()}`,
+        await describeSchedule(),
+        `Site access: ${[...granted].sort().join(", ") || "none"}`,
+        ...stores,
+    ].join("\n");
+    const budget = MAX_DIAGNOSTICS_LENGTH - base.length - ACTIVITY_HEADER.length - 2;
+    const activity = formatActivity(await readActivityLog(), budget);
+    return activity.length > 0 ? [base, ACTIVITY_HEADER, ...activity].join("\n") : base;
+}
+
+// Diagnostics are displayed only inside the extension. No network or clipboard.
+export async function openProblemReport(context?: ReportContext): Promise<void> {
+    const diagnostics = reportClipboardText(await collectDiagnosticsOrNote(), context);
+    const dialog = document.createElement("dialog");
+    const heading = document.createElement("h2");
+    heading.textContent = "Local diagnostics / Diagnóstico local";
+    const body = document.createElement("textarea");
+    body.readOnly = true;
+    body.value = diagnostics;
+    body.rows = 12;
+    body.style.width = "100%";
+    const close = document.createElement("button");
+    close.type = "button";
+    close.textContent = "OK";
+    close.onclick = () => dialog.close();
+    dialog.append(heading, body, close);
+    dialog.style.maxWidth = "90%";
+    dialog.addEventListener("close", () => dialog.remove(), {once: true});
+    document.body.append(dialog);
+    dialog.showModal();
+}
+
+async function collectDiagnosticsOrNote(): Promise<string> {
+    try {
+        return await collectDiagnostics();
+    } catch (error: unknown) {
+        return `Diagnostics unavailable: ${messageOf(error)}`;
+    }
+}
+
+function messageOf(error: unknown): string {
+    return error instanceof Error ? error.message : String(error);
+}
