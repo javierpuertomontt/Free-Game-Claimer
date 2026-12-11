@@ -203,12 +203,22 @@ def report_tests(s):
     s = between(s, "describe('buildReportUrl'", "describe('reportClipboardText'")
     s = between(s, "describe('openProblemReport'", "describe('collectDiagnostics'")
     # Keep diagnostics tests, except tests asserting transfer of diagnostics through a URL.
-    i = s.index("  it('cuts a long store message")
+    i = s.index("describe('report size'")
     # The final block of this upstream file only checks URL construction and issue template.
-    s = s[:i] + "});\n"
+    s = s[:i] + """describe('report size', () => {
+  it('limits long diagnostic details locally', () => {
+    const health: PlatformHealth = {
+      lastOkAt: null,
+      lastError: { problem: 'changed', detail: 'x'.repeat(5000), at: '2026-11-14T05:30:00.000Z' },
+    };
+    expect(describeHealth(health).length).toBeLessThan(MAX_DETAIL_LENGTH + 100);
+  });
+});\n"""
     s = s.replace("import { readFileSync } from 'node:fs';\n", "").replace("import { fileURLToPath } from 'node:url';\n", "")
     return s
 edit("utils/problemReport.test.ts", report_tests)
+
+edit("utils/i18n.test.ts", lambda s: replace(s, "expect(t('extActionTitle')).toBe('Free Game Claimer');", "expect(t('extActionTitle')).toBe('Free Game Claimer Private');"))
 
 # New display name and diagnostics labels; preserve key parity.
 for p in (ROOT / "public/_locales").glob("*/messages.json"):

@@ -213,4 +213,11 @@ describe('collectDiagnostics', () => {
 });
 
 describe('report size', () => {
+  it('limits long diagnostic details locally', () => {
+    const health: PlatformHealth = {
+      lastOkAt: null,
+      lastError: { problem: 'changed', detail: 'x'.repeat(5000), at: '2026-11-14T05:30:00.000Z' },
+    };
+    expect(describeHealth(health).length).toBeLessThan(MAX_DETAIL_LENGTH + 100);
+  });
 });
