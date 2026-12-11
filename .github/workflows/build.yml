@@ -8,7 +8,7 @@ on:
       - 'scripts/prepare_private.py'
       - 'wxt-dev-wxt/**'
 permissions:
-  contents: write
+  contents: read
 concurrency:
   group: private-chrome-main
   cancel-in-progress: false
@@ -17,22 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - name: Import pinned upstream and sanitize source
-        if: ${{ hashFiles('wxt-dev-wxt/package.json') == '' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          upstream="$(mktemp -d)"
-          git init "$upstream"
-          git -C "$upstream" remote add origin https://github.com/spin311/epic-free-games-claim.git
-          git -C "$upstream" fetch --depth 1 origin 3d091e15d45e86c1a1fd8fbde9404b7973c8d21b
-          git -C "$upstream" archive FETCH_HEAD LICENSE wxt-dev-wxt | tar -xf -
-          python3 scripts/prepare_private.py
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add LICENSE wxt-dev-wxt
-          git commit -m 'Import pinned GPL source with privacy modifications'
-          git push origin HEAD:main
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
