@@ -654,5 +654,21 @@
   "welcomeHowItWorks": {
     "message": "Cách hoạt động",
     "description": "Link on the welcome card to the setup page on the website. Shares a row with the buttons: keep it short."
+  },
+  "bulkOpen": {
+    "message": "Mở",
+    "description": "Button opening the game links menu"
+  },
+  "bulkOpenUnclaimed": {
+    "message": "Mở trò chơi chưa nhận",
+    "description": "Open currently listed games not known to be claimed"
+  },
+  "bulkOpenAll": {
+    "message": "Mở tất cả",
+    "description": "Open every currently listed game"
+  },
+  "bulkOpenError": {
+    "message": "Không thể mở một số thẻ.",
+    "description": "Error when one or more new tabs fail to open"
   }
 }

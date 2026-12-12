@@ -654,5 +654,21 @@
   "welcomeHowItWorks": {
     "message": "运作方式",
     "description": "Link on the welcome card to the setup page on the website. Shares a row with the buttons: keep it short."
+  },
+  "bulkOpen": {
+    "message": "打开",
+    "description": "Button opening the game links menu"
+  },
+  "bulkOpenUnclaimed": {
+    "message": "打开未领取的游戏",
+    "description": "Open currently listed games not known to be claimed"
+  },
+  "bulkOpenAll": {
+    "message": "全部打开",
+    "description": "Open every currently listed game"
+  },
+  "bulkOpenError": {
+    "message": "部分标签页无法打开。",
+    "description": "Error when one or more new tabs fail to open"
   }
 }

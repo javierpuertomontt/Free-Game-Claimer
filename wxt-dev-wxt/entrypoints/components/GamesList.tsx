@@ -1,3 +1,4 @@
+import BulkOpenGames from "@/entrypoints/components/BulkOpenGames.tsx";
 import GameCard from "@/entrypoints/components/GameCard.tsx";
 import {ManualClaimBtn} from "@/entrypoints/components/ManualClaimBtn.tsx";
 import PendingRedemptions from "@/entrypoints/components/PendingRedemptions.tsx";
@@ -45,6 +46,7 @@ function GamesList() {
                 <>
                     <div className="filter-bar">
                         <PlatformFilter visiblePlatforms={visiblePlatforms} onChange={setVisiblePlatforms}/>
+                        <BulkOpenGames games={filteredGames}/>
                     </div>
                     {filteredGames.length === 0 && filteredFutureGames.length === 0 && (
                         <p className="empty-state">{t("gamesFilterEmpty")}</p>

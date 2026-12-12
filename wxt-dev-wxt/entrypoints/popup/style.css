@@ -951,3 +951,11 @@ button.health-status:hover {
   color: var(--text);
   text-decoration: underline;
 }
+
+/* Bulk opening of currently available games. */
+.bulk-open { margin-left: auto; position: relative; }
+.bulk-open .chip { color: var(--text); border-color: var(--faint); font-weight: 600; }
+.bulk-open-menu { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px; padding: 6px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-hover); }
+.bulk-open-menu .chip { min-height: 28px; height: auto; white-space: normal; text-align: left; color: var(--text); }
+.bulk-open-menu .chip:disabled { opacity: .5; cursor: default; }
+.bulk-open-error { flex-basis: 100%; margin: 4px 0; color: var(--muted); font-size: 11px; }

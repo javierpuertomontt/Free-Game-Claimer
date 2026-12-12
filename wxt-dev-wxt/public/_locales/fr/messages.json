@@ -654,5 +654,21 @@
   "welcomeHowItWorks": {
     "message": "Comment ça marche",
     "description": "Link on the welcome card to the setup page on the website. Shares a row with the buttons: keep it short."
+  },
+  "bulkOpen": {
+    "message": "Ouvrir",
+    "description": "Button opening the game links menu"
+  },
+  "bulkOpenUnclaimed": {
+    "message": "Ouvrir les jeux non récupérés",
+    "description": "Open currently listed games not known to be claimed"
+  },
+  "bulkOpenAll": {
+    "message": "Tout ouvrir",
+    "description": "Open every currently listed game"
+  },
+  "bulkOpenError": {
+    "message": "Certains onglets n’ont pas pu être ouverts.",
+    "description": "Error when one or more new tabs fail to open"
   }
 }

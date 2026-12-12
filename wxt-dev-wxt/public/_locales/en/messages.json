@@ -792,5 +792,21 @@
   "welcomeHowItWorks": {
     "message": "How it works",
     "description": "Link on the welcome card to the setup page on the website. Shares a row with the buttons: keep it short."
+  },
+  "bulkOpen": {
+    "message": "Open",
+    "description": "Button opening the game links menu"
+  },
+  "bulkOpenUnclaimed": {
+    "message": "Open unclaimed",
+    "description": "Open currently listed games not known to be claimed"
+  },
+  "bulkOpenAll": {
+    "message": "Open all",
+    "description": "Open every currently listed game"
+  },
+  "bulkOpenError": {
+    "message": "Some tabs could not be opened.",
+    "description": "Error when one or more new tabs fail to open"
   }
 }
