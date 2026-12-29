@@ -24,7 +24,7 @@ describe("game card background tabs", () => {
         root = createRoot(container);
         flushSync(() => root.render(createElement(GameCard, {game})));
         anchor = container.querySelector("a")!;
-        vi.spyOn(browser.tabs, "create").mockResolvedValue({} as Awaited<ReturnType<typeof browser.tabs.create>>);
+        vi.spyOn(browser.tabs, "create").mockResolvedValue(undefined);
     });
 
     afterEach(() => {
